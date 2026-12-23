@@ -1,5 +1,7 @@
 import re
 from collections import Counter
+from datetime import datetime, timedelta
+from collections import defaultdict
 
 def read_logs(path):
     try:
@@ -47,14 +49,27 @@ def analyze_logs(parsed_logs):
             ip: count for ip, count in failed_ip_counts.items()
         }
     }
+def detect_brute_force(parsed_logs, threshold=5, window_seconds=60):
+    failed_attempts = defaultdict(list)
+    for log in parsed_logs:
+        if log["status"] == "Failed":
+            timestamp = datetime.strptime(log["date"] + " 2026", "%b %d %H:%M:%S %Y")
+            failed_attempts[log["ip"]].append(timestamp)
+    alerts = []
+    for ip, timestamps in failed_attempts.items():
+        timestamps.sort()
+        for i in range(len(timestamps)):
+            window_start = timestamps[i]
+            window_end = window_start + timedelta(seconds=window_seconds)
+            count = sum(1 for t in timestamps if window_start <= t <= window_end)
+            if count >= threshold:
+                alerts.append((ip, [t.strftime("%b %d %H:%M:%S") for t in timestamps if window_start <= t <= window_end]))
+                break
+    return alerts
 
-path = "logs/auth.log"
-lines = read_logs(path)
-parsed_logs = parser_logs(lines)
-analysis = analyze_logs(parsed_logs)
-print(f"Total logs: {analysis['total']}")
-print(f"Accepted logs: {analysis['accepted']}")
-print(f"Failed logs: {analysis['failed']}")
-print("Failed IP counts:")
-for ip, count in analysis["failed_ip_counts"].items():
-    print(f"{ip}: {count}")
+
+
+detected_brute_force = detect_brute_force(parser_logs(read_logs("logs/auth.log")))
+print("Detected brute force attempts:")
+for ip, timestamps in detected_brute_force:
+    print(f"IP: {ip}, Timestamps: {timestamps}")
